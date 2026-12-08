@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>研究結果｜分析儀表板</title>
+<style>
+:root{--ink:#1f2328;--mute:#6b7280;--line:#e8eaed;--acc:#FFA742;--soft:#f4f5f7;--accsoft:#fff4e5;--ok:#1a7f37;--bad:#b42318}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#fff;font:400 15px/1.7 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 80px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:34px 0 4px;padding-top:10px;border-top:2px solid var(--acc)}h3{font-size:15px;margin:20px 0 6px}
+.mute{color:var(--mute);font-size:13px}.card{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+.btn{font:500 14px "Noto Sans TC",sans-serif;border:0;border-radius:10px;padding:10px 16px;background:var(--acc);color:var(--ink);cursor:pointer}
+.btn.g{background:#fff;border:1.5px solid var(--line)}input[type=text],input[type=password],input[type=number],select{font:inherit;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}th{background:var(--soft);font-weight:500}
+.wrap{overflow-x:auto}.warn{background:var(--accsoft);border-left:4px solid var(--acc);padding:10px 14px;border-radius:8px;margin:10px 0}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}.tag{display:inline-block;border-radius:6px;padding:0 8px;font-size:12px;background:var(--soft)}
+.hy{display:grid;grid-template-columns:48px 1fr;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)}.hy b{font-size:16px}.hy .d{grid-column:2;font-size:13px;color:var(--mute)}
+.mb{display:inline-block;height:10px;background:var(--acc);border-radius:3px;vertical-align:middle}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.sum div{background:var(--soft);border-radius:12px;padding:10px 14px}.sum b{display:block;font-size:22px}
+@media print{.noprint{display:none}}
+</style>
+</head>
+<body><main>
+<h1>研究結果分析</h1>
+<p class="mute">自動讀取問卷資料並分析。所有計算都在你的瀏覽器內完成，不會傳到其他地方。</p>
+<div class="card noprint" id="ctl">
+ <div class="bar"><input type="password" id="key" placeholder="管理密碼（ADMIN_KEY）" autocomplete="off"><button class="btn" id="load">載入資料</button><button class="btn g" id="demo">看示範（模擬資料）</button></div>
+ <div class="bar" id="opts" hidden>
+  <label>批次 <select id="batch"></select></label>
+  <label><input type="checkbox" id="fa" checked> 排除注意力檢查未過</label>
+  <label><input type="checkbox" id="fs" checked> 排除作答過快（秒數 &lt; <input type="number" id="ms" value="180" style="width:80px">）</label>
+  <label><input type="checkbox" id="fl" checked> 排除全部同一個答案</label>
+  <button class="btn" id="run">重新分析</button><button class="btn g" id="csv">下載 CSV</button><button class="btn g" id="raw">下載原始 JSON</button><button class="btn g" onclick="window.print()">列印／存成 PDF</button>
+ </div>
+ <div class="mute" id="msg"></div>
+</div>
+<div id="out"></div>
+</main>
+<script>
+//<LIB>
+var SCALES={
+ X:{name:"感知 AI 推薦個人化（X）",items:["PE1","PE2","PE3","PE4"]},
+ M:{name:"心理所有權（M）",items:["PO1","PO2","PO3","PO4","PO5"]},
+ Y:{name:"採納意願（Y）",items:["AD1","AD2","AD3","AD4"]}
+};
+var ALLITEMS=SCALES.X.items.concat(SCALES.M.items,SCALES.Y.items);
+function mean(a){var s=0;for(var i=0;i<a.length;i++)s+=a[i];return s/a.length}
+function variance(a){var m=mean(a),s=0;for(var i=0;i<a.length;i++)s+=(a[i]-m)*(a[i]-m);return a.length>1?s/(a.length-1):NaN}
+function sd(a){return Math.sqrt(variance(a))}
+function skew(a){var m=mean(a),s=sd(a),n=a.length,t=0;if(!s||n<3)return NaN;for(var i=0;i<n;i++)t+=Math.pow((a[i]-m)/s,3);return n/((n-1)*(n-2))*t}
+function cov(a,b){var ma=mean(a),mb=mean(b),s=0;for(var i=0;i<a.length;i++)s+=(a[i]-ma)*(b[i]-mb);return s/(a.length-1)}
+function corr(a,b){return cov(a,b)/(sd(a)*sd(b))}
+function lgamma(x){var c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,0.1208650973866179e-2,-0.5395239384953e-5],y=x,t=x+5.5;t-=(x+.5)*Math.log(t);var s=1.000000000190015;for(var j=0;j<6;j++)s+=c[j]/++y;return -t+Math.log(2.5066282746310005*s/x)}
+function betacf(a,b,x){var FP=1e-300,qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;if(Math.abs(d)<FP)d=FP;d=1/d;var h=d;
+ for(var m=1;m<=500;m++){var m2=2*m,aa=m*(b-m)*x/((qam+m2)*(a+m2));d=1+aa*d;if(Math.abs(d)<FP)d=FP;c=1+aa/c;if(Math.abs(c)<FP)c=FP;d=1/d;h*=d*c;
+  aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));d=1+aa*d;if(Math.abs(d)<FP)d=FP;c=1+aa/c;if(Math.abs(c)<FP)c=FP;d=1/d;var del=d*c;h*=del;if(Math.abs(del-1)<3e-15)break}
+ return h}
+function ibeta(x,a,b){if(x<=0)return 0;if(x>=1)return 1;var bt=Math.exp(lgamma(a+b)-lgamma(a)-lgamma(b)+a*Math.log(x)+b*Math.log(1-x));
+ return x<(a+1)/(a+b+2)?bt*betacf(a,b,x)/a:1-bt*betacf(b,a,1-x)/b}
+function pT(t,df){return ibeta(df/(df+t*t),df/2,.5)}
+function pF(F,d1,d2){return F<=0?1:ibeta(d2/(d2+d1*F),d2/2,d1/2)}
+function gammq(a,x){if(x<=0)return 1;var gln=lgamma(a);
+ if(x<a+1){var ap=a,sum=1/a,del=sum;for(var n=0;n<1000;n++){ap++;del*=x/ap;sum+=del;if(Math.abs(del)<Math.abs(sum)*1e-15)break}return 1-sum*Math.exp(-x+a*Math.log(x)-gln)}
+ var b=x+1-a,c=1e300,d=1/b,h=d;for(var i=1;i<1000;i++){var an=-i*(i-a);b+=2;d=an*d+b;if(Math.abs(d)<1e-300)d=1e-300;c=b+an/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;var dl=d*c;h*=dl;if(Math.abs(dl-1)<1e-15)break}
+ return Math.exp(-x+a*Math.log(x)-gln)*h}
+function pChi(x,df){return gammq(df/2,x/2)}
+function tCrit(df,alpha){var lo=0,hi=100;for(var i=0;i<80;i++){var mid=(lo+hi)/2;if(pT(mid,df)>alpha)lo=mid;else hi=mid}return (lo+hi)/2}
+function matInv(A){var n=A.length,M=A.map(function(r,i){var z=[];for(var j=0;j<n;j++)z.push(i==j?1:0);return r.slice().concat(z)});
+ for(var c=0;c<n;c++){var p=c;for(var r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;if(Math.abs(M[p][c])<1e-12)return null;var t=M[c];M[c]=M[p];M[p]=t;var pv=M[c][c];for(var j=0;j<2*n;j++)M[c][j]/=pv;
+  for(var r2=0;r2<n;r2++)if(r2!=c){var f=M[r2][c];if(f)for(var j2=0;j2<2*n;j2++)M[r2][j2]-=f*M[c][j2]}}
+ return M.map(function(r){return r.slice(n)})}
+// OLS：X 為設計矩陣（含截距那一欄），回傳係數、標準誤、p、R²、F、共變異數矩陣
+function ols(X,y,names){var n=y.length,k=X[0].length,XtX=[],Xty=[],i,j,r;
+ for(i=0;i<k;i++){XtX.push(new Array(k).fill(0));Xty.push(0)}
+ for(r=0;r<n;r++)for(i=0;i<k;i++){Xty[i]+=X[r][i]*y[r];for(j=0;j<k;j++)XtX[i][j]+=X[r][i]*X[r][j]}
+ var inv=matInv(XtX);if(!inv)return null;var b=[];for(i=0;i<k;i++){var s=0;for(j=0;j<k;j++)s+=inv[i][j]*Xty[j];b.push(s)}
+ var sse=0,my=mean(y),sst=0;for(r=0;r<n;r++){var f=0;for(i=0;i<k;i++)f+=X[r][i]*b[i];sse+=(y[r]-f)*(y[r]-f);sst+=(y[r]-my)*(y[r]-my)}
+ var df=n-k,s2=sse/df,C=inv.map(function(row){return row.map(function(v){return v*s2})}),tc=tCrit(df,.05),out=[];
+ for(i=0;i<k;i++){var se=Math.sqrt(C[i][i]),t=b[i]/se;out.push({name:names[i],b:b[i],se:se,t:t,p:pT(t,df),lo:b[i]-tc*se,hi:b[i]+tc*se})}
+ var r2=1-sse/sst,F=((sst-sse)/(k-1))/s2;
+ return {coef:out,n:n,k:k,df:df,r2:r2,adjR2:1-(1-r2)*(n-1)/df,F:F,pF:pF(F,k-1,df),cov:C,b:b}}
+function olsFast(X,y){var n=y.length,k=X[0].length,XtX=[],Xty=[],i,j,r;
+ for(i=0;i<k;i++){XtX.push(new Array(k).fill(0));Xty.push(0)}
+ for(r=0;r<n;r++){var xr=X[r],yr=y[r];for(i=0;i<k;i++){Xty[i]+=xr[i]*yr;for(j=i;j<k;j++)XtX[i][j]+=xr[i]*xr[j]}}
+ for(i=0;i<k;i++)for(j=0;j<i;j++)XtX[i][j]=XtX[j][i];
+ var inv=matInv(XtX);if(!inv)return null;var b=[];for(i=0;i<k;i++){var s=0;for(j=0;j<k;j++)s+=inv[i][j]*Xty[j];b.push(s)}return b}
+function cronbach(cols){var k=cols.length,n=cols[0].length,sv=0,tot=[];for(var i=0;i<k;i++)sv+=variance(cols[i]);
+ for(var r=0;r<n;r++){var s=0;for(var c=0;c<k;c++)s+=cols[c][r];tot.push(s)}return k/(k-1)*(1-sv/variance(tot))}
+function std(a){var m=mean(a),s=sd(a);return a.map(function(v){return (v-m)/s})}
+function corrMat(cols){var k=cols.length,R=[];for(var i=0;i<k;i++){R.push([]);for(var j=0;j<k;j++)R[i].push(i==j?1:corr(cols[i],cols[j]))}return R}
+function jacobi(S){var n=S.length,A=S.map(function(r){return r.slice()}),V=[];for(var i=0;i<n;i++){V.push(new Array(n).fill(0));V[i][i]=1}
+ for(var sw=0;sw<100;sw++){var off=0;for(var i2=0;i2<n;i2++)for(var j2=i2+1;j2<n;j2++)off+=A[i2][j2]*A[i2][j2];if(off<1e-22)break;
+  for(var p=0;p<n-1;p++)for(var q=p+1;q<n;q++){if(Math.abs(A[p][q])<1e-300)continue;var th=(A[q][q]-A[p][p])/(2*A[p][q]),t=(th>=0?1:-1)/(Math.abs(th)+Math.sqrt(th*th+1)),c=1/Math.sqrt(t*t+1),s=t*c;
+   for(var k=0;k<n;k++){var akp=A[k][p],akq=A[k][q];A[k][p]=c*akp-s*akq;A[k][q]=s*akp+c*akq}
+   for(var k2=0;k2<n;k2++){var apk=A[p][k2],aqk=A[q][k2];A[p][k2]=c*apk-s*aqk;A[q][k2]=s*apk+c*aqk}
+   for(var k3=0;k3<n;k3++){var vkp=V[k3][p],vkq=V[k3][q];V[k3][p]=c*vkp-s*vkq;V[k3][q]=s*vkp+c*vkq}}}
+ var vals=[],vecs=[];for(var i3=0;i3<n;i3++){vals.push(A[i3][i3])}
+ var idx=vals.map(function(v,i){return i}).sort(function(a,b){return vals[b]-vals[a]});
+ return {values:idx.map(function(i){return vals[i]}),vectors:idx.map(function(i){return V.map(function(r){return r[i]})})}}
+function logdet(R){var e=jacobi(R).values,s=0;for(var i=0;i<e.length;i++)s+=Math.log(e[i]);return s}
+function kmo(R){var inv=matInv(R);if(!inv)return null;var p=R.length,num=0,den=0,per=[];
+ for(var i=0;i<p;i++){var ni=0,di=0;for(var j=0;j<p;j++)if(i!=j){var r2=R[i][j]*R[i][j],q=-inv[i][j]/Math.sqrt(inv[i][i]*inv[j][j]),q2=q*q;ni+=r2;di+=q2;num+=r2;den+=q2}per.push(ni/(ni+di))}
+ return {overall:num/(num+den),per:per}}
+function welch(a,b){var m1=mean(a),m2=mean(b),v1=variance(a),v2=variance(b),n1=a.length,n2=b.length,se=Math.sqrt(v1/n1+v2/n2),t=(m1-m2)/se,
+ df=Math.pow(v1/n1+v2/n2,2)/(Math.pow(v1/n1,2)/(n1-1)+Math.pow(v2/n2,2)/(n2-1)),sp=Math.sqrt(((n1-1)*v1+(n2-1)*v2)/(n1+n2-2));
+ return {m1:m1,m2:m2,sd1:Math.sqrt(v1),sd2:Math.sqrt(v2),n1:n1,n2:n2,t:t,df:df,p:pT(t,df),d:(m1-m2)/sp}}
+function rng(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function pct(arr,q){var s=arr.slice().sort(function(a,b){return a-b}),pos=(s.length-1)*q,lo=Math.floor(pos),hi=Math.ceil(pos);return s[lo]+(s[hi]-s[lo])*(pos-lo)}
+
+// ---- 資料整理 ----
+function prepare(records,o){
+ o=o||{};var minSec=o.minSec==null?180:o.minSec,out={rows:[],excl:{total:0,notComplete:0,attn:0,speed:0,straight:0,missing:0,batchOther:0}};
+ var batch=o.batch;
+ records.forEach(function(r){
+  if(batch&&r.batch!==batch){out.excl.batchOther++;return}
+  out.excl.total++;
+  if(r.status!=="complete"){out.excl.notComplete++;return}
+  var a=r.answers||{},vals=[],miss=false;
+  ALLITEMS.forEach(function(k){var v=+a[k];if(!(v>=1&&v<=7))miss=true;vals.push(v)});
+  ["BA1","BA2","PT1","PT2"].forEach(function(k){var v=+a[k];if(!(v>=1&&v<=7))miss=true});
+  if(miss){out.excl.missing++;return}
+  var bad=false;
+  if(o.rmAttn!==false&&+a.ATT!==5){out.excl.attn++;bad=true}
+  if(o.rmSpeed!==false&&(r.durSec||0)<minSec){out.excl.speed++;bad=true}
+  var allsame=vals.every(function(v){return v===vals[0]});
+  if(o.rmStraight!==false&&allsame){out.excl.straight++;bad=true}
+  if(bad)return;
+  var row={sid:r.sid,cond:r.cond,W:r.type==="P"?1:0,Z:r.brand==="H"?1:0,durSec:r.durSec,demo:r.demo||{},a:a};
+  ALLITEMS.concat(["BA1","BA2","PT1","PT2"]).forEach(function(k){row[k]=+a[k]});
+  row.X=mean(SCALES.X.items.map(function(k){return row[k]}));
+  row.M=mean(SCALES.M.items.map(function(k){return row[k]}));
+  row.Y=mean(SCALES.Y.items.map(function(k){return row[k]}));
+  row.BA=(row.BA1+row.BA2)/2;row.EXP=(row.PT1+(8-row.PT2))/2;
+  out.rows.push(row);
+ });
+ out.n=out.rows.length;return out}
+
+function sig(p){return p<.001?"***":p<.01?"**":p<.05?"*":p<.1?"†":""}
+
+function analyze(records,o){
+ o=o||{};var P=prepare(records,o),rows=P.rows,n=rows.length,R={n:n,excl:P.excl,warn:[]};
+ if(n<10){R.tooFew=true;return R}
+ if(n<60)R.warn.push("目前有效樣本只有 "+n+" 份：請只用來檢查「題目好不好」（信度、分布、有沒有地板／天花板效應），不要解讀假設檢定結果。");
+ else if(n<200)R.warn.push("有效樣本 "+n+" 份：交互作用與調節中介的檢定力偏低，結果請保守解讀。");
+ var col=function(k){return rows.map(function(r){return r[k]})};
+ // 各組人數與平均
+ var cells=["L-H","L-N","P-H","P-N"];R.cells=cells.map(function(c){var rs=rows.filter(function(r){return r.cond===c});return {cond:c,n:rs.length,X:rs.length?mean(rs.map(function(r){return r.X})):NaN,M:rs.length?mean(rs.map(function(r){return r.M})):NaN,Y:rs.length?mean(rs.map(function(r){return r.Y})):NaN}});
+ if(R.cells.some(function(c){return c.n<2})){R.warn.push("有組別人數不足 2 人，無法做完整分析。");R.partial=true}
+ // 信度
+ R.rel={};
+ Object.keys(SCALES).forEach(function(s){var it=SCALES[s].items,cols=it.map(col),comp=col(s),tot=[];
+  for(var r=0;r<n;r++){var t=0;for(var c=0;c<cols.length;c++)t+=cols[c][r];tot.push(t)}
+  var items=it.map(function(k,i){var rest=tot.map(function(v,r){return v-cols[i][r]}),others=cols.filter(function(_,j){return j!=i});
+   var vals=cols[i];return {id:k,mean:mean(vals),sd:sd(vals),skew:skew(vals),floor:vals.filter(function(v){return v===1}).length/n,ceil:vals.filter(function(v){return v===7}).length/n,
+    citc:corr(vals,rest),aDel:cronbach(others)}});
+  var Rm=corrMat(cols),e=jacobi(Rm),lam=e.vectors[0].map(function(v){return v*Math.sqrt(e.values[0])});if(lam.reduce(function(a,b){return a+b},0)<0)lam=lam.map(function(v){return -v});
+  var sl=lam.reduce(function(a,b){return a+b},0),sl2=lam.reduce(function(a,b){return a+b*b},0),k=lam.length;
+  R.rel[s]={name:SCALES[s].name,k:k,alpha:cronbach(cols),mean:mean(comp),sd:sd(comp),items:items,eig:e.values[0],expl:e.values[0]/k,eig2:e.values[1],
+   load:lam,CR:sl*sl/(sl*sl+(k-sl2)),AVE:sl2/k}});
+ // KMO / Bartlett
+ var allCols=ALLITEMS.map(col),Rall=corrMat(allCols),km=kmo(Rall),p=ALLITEMS.length;
+ if(km){var chi=-(n-1-(2*p+5)/6)*logdet(Rall);R.kmo={overall:km.overall,per:ALLITEMS.map(function(k,i){return {id:k,v:km.per[i]}}),chi:chi,df:p*(p-1)/2,p:pChi(chi,p*(p-1)/2)}}
+ // 相關
+ var ks=["X","M","Y"];R.cor=ks.map(function(a){return ks.map(function(b){return a==b?1:corr(col(a),col(b))})});
+ R.fl=ks.map(function(a,i){return {k:a,sqrtAVE:Math.sqrt(R.rel[a].AVE),maxr:Math.max.apply(null,ks.map(function(b,j){return i==j?0:Math.abs(R.cor[i][j])}))}});
+ // 操弄檢核
+ var W1=rows.filter(function(r){return r.W}),W0=rows.filter(function(r){return !r.W}),Z1=rows.filter(function(r){return r.Z}),Z0=rows.filter(function(r){return !r.Z});
+ if(Z1.length>1&&Z0.length>1)R.mcBrand=welch(Z1.map(function(r){return r.BA}),Z0.map(function(r){return r.BA}));
+ if(W1.length>1&&W0.length>1)R.mcType=welch(W1.map(function(r){return r.EXP}),W0.map(function(r){return r.EXP}));
+ if(R.partial)return R;
+ // 迴歸
+ var mX=mean(col("X")),mM=mean(col("M")),Xc=col("X").map(function(v){return v-mX}),Mc=col("M").map(function(v){return v-mM}),M=col("M"),Y=col("Y"),W=col("W"),Z=col("Z");
+ var sdX=sd(col("X")),sdM=sd(M),sdY=sd(Y);
+ function addBeta(m,sdY_,sds){m.coef.forEach(function(c,i){c.beta=sds[i]?c.b*sds[i]/sdY_:null})}
+ var m1=ols(Xc.map(function(x){return [1,x]}),M,["截距","X"]);addBeta(m1,sdM,[0,sdX]);
+ var m2=ols(Mc.map(function(x){return [1,x]}),Y,["截距","M"]);addBeta(m2,sdY,[0,sdM]);
+ var m2b=ols(Xc.map(function(x,i){return [1,x,Mc[i]]}),Y,["截距","X","M"]);addBeta(m2b,sdY,[0,sdX,sdM]);
+ var XW=Xc.map(function(x,i){return x*W[i]}),MZ=Mc.map(function(x,i){return x*Z[i]});
+ var m3=ols(Xc.map(function(x,i){return [1,x,W[i],XW[i]]}),M,["截距","X（筆電組的效果）","W 商品類型（香水=1）","X × W"]);addBeta(m3,sdM,[0,sdX,0,sd(XW)]);
+ var m4=ols(Xc.map(function(x,i){return [1,x,Mc[i],Z[i],MZ[i]]}),Y,["截距","X","M（低知名度組的效果）","Z 品牌知名度（高=1）","M × Z"]);addBeta(m4,sdY,[0,sdX,sdM,0,sd(MZ)]);
+ R.m1=m1;R.m2=m2;R.m2b=m2b;R.m3=m3;R.m4=m4;
+ function slope(m,i1,i3,v){var b=m.b[i1]+m.b[i3]*v,se=Math.sqrt(m.cov[i1][i1]+v*v*m.cov[i3][i3]+2*v*m.cov[i1][i3]),t=b/se;return {b:b,se:se,t:t,p:pT(t,m.df)}}
+ R.ss3=[slope(m3,1,3,0),slope(m3,1,3,1)];R.ss4=[slope(m4,2,4,0),slope(m4,2,4,1)];
+ // Model 21 bootstrap
+ var B=o.B==null?5000:o.B,rand=rng(o.seed==null?20260101:o.seed),Xm=Xc.map(function(x,i){return [1,x,W[i],XW[i]]}),Ym=Xc.map(function(x,i){return [1,x,Mc[i],Z[i],MZ[i]]});
+ var a1=m3.b[1],a3=m3.b[3],b1=m4.b[2],b3=m4.b[4],point={};
+ var combos=[[0,0],[1,0],[0,1],[1,1]],names=["筆電＋低知名度","香水＋低知名度","筆電＋高知名度","香水＋高知名度"];
+ function ie(a1_,a3_,b1_,b3_,w,z){return (a1_+a3_*w)*(b1_+b3_*z)}
+ var draws=combos.map(function(){return []}),dWlowZ=[],dWhighZ=[],dZlaptop=[],dZperfume=[],fail=0;
+ for(var bi=0;bi<B;bi++){var idx=[];for(var i=0;i<n;i++)idx.push(Math.floor(rand()*n));
+  var bx=idx.map(function(i){return Xm[i]}),by=idx.map(function(i){return M[i]}),cx=idx.map(function(i){return Ym[i]}),cy=idx.map(function(i){return Y[i]});
+  var ba=olsFast(bx,by),bb=olsFast(cx,cy);if(!ba||!bb){fail++;continue}
+  var A1=ba[1],A3=ba[3],B1=bb[2],B3=bb[4];
+  combos.forEach(function(c,ci){draws[ci].push(ie(A1,A3,B1,B3,c[0],c[1]))});
+  dWlowZ.push(ie(A1,A3,B1,B3,1,0)-ie(A1,A3,B1,B3,0,0));dWhighZ.push(ie(A1,A3,B1,B3,1,1)-ie(A1,A3,B1,B3,0,1));
+  dZlaptop.push(ie(A1,A3,B1,B3,0,1)-ie(A1,A3,B1,B3,0,0));dZperfume.push(ie(A1,A3,B1,B3,1,1)-ie(A1,A3,B1,B3,1,0))}
+ function ci(d,est){return {est:est,lo:pct(d,.025),hi:pct(d,.975),se:sd(d),sig:pct(d,.025)>0||pct(d,.975)<0}}
+ R.m21={B:B-fail,a1:a1,a3:a3,b1:b1,b3:b3,cond:combos.map(function(c,i){var r=ci(draws[i],ie(a1,a3,b1,b3,c[0],c[1]));r.name=names[i];return r}),
+  contrasts:[
+   Object.assign(ci(dWlowZ,ie(a1,a3,b1,b3,1,0)-ie(a1,a3,b1,b3,0,0)),{name:"香水 vs 筆電（低知名度）"}),
+   Object.assign(ci(dWhighZ,ie(a1,a3,b1,b3,1,1)-ie(a1,a3,b1,b3,0,1)),{name:"香水 vs 筆電（高知名度）"}),
+   Object.assign(ci(dZlaptop,ie(a1,a3,b1,b3,0,1)-ie(a1,a3,b1,b3,0,0)),{name:"高 vs 低知名度（筆電）"}),
+   Object.assign(ci(dZperfume,ie(a1,a3,b1,b3,1,1)-ie(a1,a3,b1,b3,1,0)),{name:"高 vs 低知名度（香水）"})]};
+ // 假設判讀
+ var h=[];
+ h.push({id:"H1",txt:"感知個人化 → 心理所有權（正向）",ok:m1.coef[1].b>0&&m1.coef[1].p<.05,detail:"b="+m1.coef[1].b.toFixed(3)+", p="+fmtP(m1.coef[1].p)});
+ h.push({id:"H2",txt:"心理所有權 → 採納意願（正向）",ok:m2.coef[1].b>0&&m2.coef[1].p<.05,detail:"b="+m2.coef[1].b.toFixed(3)+", p="+fmtP(m2.coef[1].p)});
+ h.push({id:"H3",txt:"商品類型調節 X→M",ok:m3.coef[3].p<.05,detail:"X×W b="+m3.coef[3].b.toFixed(3)+", p="+fmtP(m3.coef[3].p)+"；斜率 筆電="+R.ss3[0].b.toFixed(3)+"、香水="+R.ss3[1].b.toFixed(3)});
+ h.push({id:"H4",txt:"品牌知名度調節 M→Y",ok:m4.coef[4].p<.05,detail:"M×Z b="+m4.coef[4].b.toFixed(3)+", p="+fmtP(m4.coef[4].p)+"；斜率 低="+R.ss4[0].b.toFixed(3)+"、高="+R.ss4[1].b.toFixed(3)});
+ h.push({id:"H5",txt:"心理所有權中介（含兩個調節）",ok:R.m21.cond.some(function(c){return c.sig}),detail:R.m21.cond.filter(function(c){return c.sig}).length+"/4 個條件的間接效果 95% CI 不含 0"});
+ R.hyp=h;
+ return R}
+function fmtP(p){return p<.001?"<.001":p.toFixed(3).replace(/^0/,"")}
+
+// ---- 模擬資料（Demo 用 / 驗證用）----
+function simulate(n,seed,truth){
+ var r=rng(seed),t=Object.assign({a0:0,a1:.35,a2:0,a3:.25,b1:.2,b2:0,b3:.3,c:.1},truth||{}),recs=[];
+ function g(){var u=r(),v=r();return Math.sqrt(-2*Math.log(u+1e-12))*Math.cos(2*Math.PI*v)}
+ function lik(z,load,noise){var v=Math.round(4+z*load*1.0+g()*noise);return Math.max(1,Math.min(7,v))}
+ var cells=["L-H","L-N","P-H","P-N"];
+ for(var i=0;i<n;i++){var cond=cells[i%4],W=cond[0]=="P"?1:0,Z=cond[2]=="H"?1:0,Xl=g(),Ml=t.a0+(t.a1+t.a3*W)*Xl+t.a2*W+g()*.8,Yl=(t.c)*Xl+(t.b1+t.b3*Z)*Ml+t.b2*Z+g()*.8,a={};
+  SCALES.X.items.forEach(function(k){a[k]=lik(Xl,1.1,.7)});SCALES.M.items.forEach(function(k){a[k]=lik(Ml,1.1,.8)});SCALES.Y.items.forEach(function(k){a[k]=lik(Yl,1.1,.8)});
+  a.ATT=5;a.BA1=Math.max(1,Math.min(7,Math.round(Z?5.8+g()*.8:2.6+g()*.9)));a.BA2=Math.max(1,Math.min(7,Math.round(Z?5.9+g()*.8:2.5+g()*.9)));
+  a.PT1=Math.max(1,Math.min(7,Math.round(W?5.6+g():3.2+g())));a.PT2=Math.max(1,Math.min(7,Math.round(W?2.8+g():5.4+g())));
+  recs.push({sid:"demo"+i,batch:"demo",cond:cond,type:cond[0],brand:cond[2],status:"complete",durSec:300+Math.round(r()*400),answers:a,demo:{gender:1+Math.floor(r()*2),age:2+Math.floor(r()*2),aiuse:1+Math.floor(r()*4),buyexp:1+Math.floor(r()*3)}})}
+ return recs}
+//</LIB>
+
+// ---- 畫面 ----
+var $=function(i){return document.getElementById(i)},DATA=[],LAST=null;
+function f(v,d){return v==null||isNaN(v)?"—":Number(v).toFixed(d==null?2:d)}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function tbl(head,rows){return '<div class="wrap"><table><tr>'+head.map(function(h){return "<th>"+h+"</th>"}).join("")+"</tr>"+rows.map(function(r){return "<tr>"+r.map(function(c){return "<td>"+c+"</td>"}).join("")+"</tr>"}).join("")+"</table></div>"}
+function badge(ok,t,fx){return '<span class="'+(ok?"ok":"bad")+'">'+(ok?"✓ ":"⚠ ")+(t||"")+"</span>"}
+function coefTable(m,note){return tbl(["變數","b","SE","t","p","95% CI","β"],m.coef.map(function(c){return [esc(c.name),f(c.b,3),f(c.se,3),f(c.t,2),fmtP(c.p)+" "+sig(c.p),"["+f(c.lo,3)+", "+f(c.hi,3)+"]",c.beta==null?"—":f(c.beta,3)]}))+'<div class="mute">n='+m.n+'，R²='+f(m.r2,3)+'，調整後 R²='+f(m.adjR2,3)+'，F('+(m.k-1)+','+m.df+')='+f(m.F,2)+'，p='+fmtP(m.pF)+(note?"。"+note:"")+"</div>"}
+function render(R){
+ var h="";
+ var e=R.excl;
+ h+='<h2>0. 樣本概況</h2><div class="sum"><div><b>'+R.n+'</b>有效樣本</div><div><b>'+e.total+'</b>此批次總筆數</div><div><b>'+e.notComplete+'</b>未完成</div><div><b>'+(e.attn+e.speed+e.straight+e.missing)+'</b>資料品質排除</div></div>';
+ h+='<div class="mute">排除明細（可能重疊計算）：注意力未過 '+e.attn+'、作答過快 '+e.speed+'、全部同一個答案 '+e.straight+'、缺答 '+e.missing+'</div>';
+ (R.warn||[]).forEach(function(w){h+='<div class="warn">⚠ '+w+"</div>"});
+ if(R.tooFew){h+='<div class="warn">有效樣本不足 10 份，還無法分析。</div>';$("out").innerHTML=h;return}
+ h+="<h3>各組人數與平均（1–7）</h3>"+tbl(["組別","人數","X 個人化","M 心理所有權","Y 採納意願"],R.cells.map(function(c){var nm={"L-H":"筆電＋高知名度","L-N":"筆電＋低知名度","P-H":"香水＋高知名度","P-N":"香水＋低知名度"}[c.cond];return [nm+" <span class='tag'>"+c.cond+"</span>",c.n,f(c.X),f(c.M)+' <span class="mb" style="width:'+(isNaN(c.M)?0:c.M*9)+'px"></span>',f(c.Y)+' <span class="mb" style="width:'+(isNaN(c.Y)?0:c.Y*9)+'px"></span>']}))+'<div class="mute">各組人數要接近；差太多代表分派或退出率有問題。</div>';
+ // 假設總覽
+ if(R.hyp){h+="<h2>1. 假設檢定總覽</h2>";R.hyp.forEach(function(x){h+='<div class="hy"><b>'+x.id+'</b><div>'+x.txt+" — "+(R.n<60?'<span class="mute">樣本太少，暫不判讀</span>':x.ok?'<span class="ok">有支持</span>':'<span class="bad">未達顯著</span>')+'</div><div class="d">'+x.detail+"</div></div>"});
+  h+='<div class="mute">顯著水準 .05。H3、H4 看「交互作用項」是否顯著；H5 看調節中介（PROCESS Model 21 型）的條件間接效果。</div>'}
+ // 信度
+ h+="<h2>2. 信度（題目一致性）</h2><div class='mute'>Cronbach's α ≥ .70 可接受、≥ .80 良好；CITC（修正後題總相關）建議 ≥ .40；「刪題後 α」若明顯高於整體 α，表示該題可能該修改或刪除。</div>";
+ Object.keys(R.rel).forEach(function(s){var r=R.rel[s];
+  h+="<h3>"+esc(r.name)+" — α = "+f(r.alpha,3)+" "+badge(r.alpha>=.7,r.alpha>=.8?"良好":r.alpha>=.7?"可接受":"偏低")+"　平均 "+f(r.mean)+"（SD "+f(r.sd)+"）</h3>";
+  h+=tbl(["題項","平均","SD","偏態","地板%","天花板%","CITC","刪題後 α"],r.items.map(function(i){return [i.id,f(i.mean),f(i.sd),f(i.skew),f(i.floor*100,0),f(i.ceil*100,0),f(i.citc,3)+(i.citc<.4?" ⚠":""),f(i.aDel,3)+(i.aDel>r.alpha+.01?" ⚠":"")]}))});
+ h+='<div class="mute">地板／天花板％：選 1 或選 7 的比例。若超過 ~50% 代表題目難以區分受試者，例如大家都選同意。</div>';
+ // 效度
+ h+="<h2>3. 效度（近似值）</h2>";
+ if(R.kmo)h+="<p>KMO = <b>"+f(R.kmo.overall,3)+"</b> "+badge(R.kmo.overall>=.6,R.kmo.overall>=.8?"很適合":R.kmo.overall>=.6?"可做因素分析":"偏低")+"；Bartlett χ²("+R.kmo.df+") = "+f(R.kmo.chi,1)+"，p "+(R.kmo.p<.001?"< .001":"= "+f(R.kmo.p,3))+"</p>";
+ h+=tbl(["構面","第一主成分解釋變異","組合信度 CR","平均變異抽取 AVE","√AVE","與其他構面最大相關","區別效度"],R.fl.map(function(x){var r=R.rel[x.k];return [esc(r.name),f(r.expl*100,1)+"%",f(r.CR,3)+(r.CR>=.7?" ✓":" ⚠"),f(r.AVE,3)+(r.AVE>=.5?" ✓":" ⚠"),f(x.sqrtAVE,3),f(x.maxr,3),x.sqrtAVE>x.maxr?'<span class="ok">✓</span>':'<span class="bad">⚠</span>']}))
+  +'<div class="mute">CR ≥ .70、AVE ≥ .50 為常見標準；區別效度採 Fornell-Larcker（√AVE &gt; 與其他構面的相關）。此處因素負荷量以「各構面第一主成分」近似，正式論文建議用 SPSS／AMOS／lavaan 做 CFA 後再引用。</div>';
+ h+=tbl(["構面","題項","因素負荷量（近似）"],Object.keys(R.rel).map(function(s){var r=R.rel[s];return [esc(r.name),SCALES[s].items.join(" / "),r.load.map(function(v){return f(v,2)}).join(" / ")]}));
+ h+="<h3>構面相關矩陣</h3>"+tbl(["","X","M","Y"],["X","M","Y"].map(function(a,i){return [a].concat(R.cor[i].map(function(v,j){return i==j?"—":f(v,3)}))}));
+ // 操弄檢核
+ h+="<h2>4. 操弄檢核</h2>";
+ if(R.mcBrand)h+="<p>品牌知名度（BA1、BA2 平均）：高知名度組 "+f(R.mcBrand.m1)+" vs 低知名度組 "+f(R.mcBrand.m2)+"；Welch t("+f(R.mcBrand.df,1)+") = "+f(R.mcBrand.t,2)+"，p "+(R.mcBrand.p<.001?"< .001":"= "+f(R.mcBrand.p,3))+"，d = "+f(R.mcBrand.d,2)+" "+badge(R.mcBrand.t>0&&R.mcBrand.p<.05,R.mcBrand.t>0&&R.mcBrand.p<.05?"操弄成功":"操弄可能失敗")+"</p>";
+ if(R.mcType)h+="<p>體驗型程度（PT1、PT2 反向後平均）：香水組 "+f(R.mcType.m1)+" vs 筆電組 "+f(R.mcType.m2)+"；Welch t("+f(R.mcType.df,1)+") = "+f(R.mcType.t,2)+"，p "+(R.mcType.p<.001?"< .001":"= "+f(R.mcType.p,3))+"，d = "+f(R.mcType.d,2)+" "+badge(R.mcType.t>0&&R.mcType.p<.05,R.mcType.t>0&&R.mcType.p<.05?"符合預期（香水較偏體驗型）":"不符預期")+"</p>";
+ h+='<div class="mute">操弄檢核沒過，後面的調節效果就不能解釋成「品牌知名度」或「商品類型」的作用。</div>';
+ if(R.partial){h+='<div class="warn">有組別人數不足，略過迴歸與調節中介。</div>';$("out").innerHTML=h;return}
+ // 迴歸
+ h+="<h2>5. 主效果與調節效果</h2><div class='mute'>X、M 已平均數置中；W：筆電=0、香水=1；Z：低知名度=0、高知名度=1。β 為標準化係數（虛擬變數不提供）。</div>";
+ h+="<h3>H1　M ~ X</h3>"+coefTable(R.m1)+"<h3>H2　Y ~ M</h3>"+coefTable(R.m2)+"<h3>補充　Y ~ X + M（X 是否還有直接效果）</h3>"+coefTable(R.m2b);
+ h+="<h3>H3　M ~ X + W + X×W（商品類型調節）</h3>"+coefTable(R.m3,"X 的係數代表在「筆電」組的效果")+tbl(["簡單斜率：X→M","b","SE","t","p"],[["筆電組（搜尋型）"].concat([R.ss3[0]].map(slr)[0]),["香水組（體驗型）"].concat(slr(R.ss3[1]))]);
+ h+="<h3>H4　Y ~ X + M + Z + M×Z（品牌知名度調節）</h3>"+coefTable(R.m4,"M 的係數代表在「低知名度」組的效果")+tbl(["簡單斜率：M→Y","b","SE","t","p"],[["低知名度組"].concat(slr(R.ss4[0])),["高知名度組"].concat(slr(R.ss4[1]))]);
+ // Model 21
+ var m=R.m21;h+="<h2>6. H5　被調節的中介（Hayes PROCESS Model 21 型）</h2><div class='mute'>路徑 X→M 受商品類型調節（a₁＋a₃W），M→Y 受品牌知名度調節（b₁＋b₃Z）。條件間接效果 = (a₁＋a₃W)(b₁＋b₃Z)；Bootstrap "+m.B+" 次，95% 百分位信賴區間，CI 不含 0 即顯著。</div>";
+ h+="<p>a₁="+f(m.a1,3)+"　a₃="+f(m.a3,3)+"　b₁="+f(m.b1,3)+"　b₃="+f(m.b3,3)+"</p>";
+ h+="<h3>各組別的間接效果（X→M→Y）</h3>"+tbl(["條件","間接效果","Boot SE","95% CI","顯著"],m.cond.map(function(c){return [c.name,f(c.est,3),f(c.se,3),"["+f(c.lo,3)+", "+f(c.hi,3)+"]",c.sig?'<span class="ok">是</span>':"否"]}));
+ h+="<h3>組別之間的差異（調節是否讓間接效果不同）</h3>"+tbl(["比較","差異","Boot SE","95% CI","顯著"],m.contrasts.map(function(c){return [c.name,f(c.est,3),f(c.se,3),"["+f(c.lo,3)+", "+f(c.hi,3)+"]",c.sig?'<span class="ok">是</span>':"否"]}));
+ h+='<div class="mute">此處為自行實作的 Bootstrap，原理與 PROCESS 相同，但抽樣亂數不同，數字會略有差異。要寫進論文前，建議用 SPSS PROCESS（Model 21）或 R 的 lavaan／mediation 套件複核一次。</div>';
+ $("out").innerHTML=h;
+}
+function slr(s){return [f(s.b,3),f(s.se,3),f(s.t,2),fmtP(s.p)+" "+sig(s.p)]}
+function opts(){return {batch:$("batch").value,rmAttn:$("fa").checked,rmSpeed:$("fs").checked,rmStraight:$("fl").checked,minSec:+$("ms").value||0}}
+function setBatches(){var bs={};DATA.forEach(function(r){bs[r.batch]=(bs[r.batch]||0)+1});var ks=Object.keys(bs).filter(function(k){return k!=="test"}).sort();
+ var pref=ks.indexOf("main")>-1?"main":ks[0];$("batch").innerHTML=ks.map(function(k){return '<option value="'+esc(k)+'"'+(k==pref?" selected":"")+">"+esc(k)+"（"+bs[k]+" 筆）</option>"}).join("");$("opts").hidden=false}
+function go(){$("msg").textContent="分析中…";setTimeout(function(){try{LAST=analyze(DATA,opts());render(LAST);$("msg").textContent="完成。資料筆數（含未完成）："+DATA.length}catch(e){$("msg").textContent="分析失敗："+e.message;console.error(e)}},30)}
+$("load").onclick=function(){var k=$("key").value.trim();if(!k){$("msg").textContent="請輸入管理密碼。";return}
+ $("msg").textContent="讀取中…";
+ fetch("/.netlify/functions/admin-data",{headers:{"x-admin-key":k}}).then(function(r){if(r.status==401)throw new Error("密碼錯誤");if(!r.ok)throw new Error("伺服器錯誤 "+r.status+"（若是 500，請確認已設定 ADMIN_KEY 並重新部署）");return r.json()})
+ .then(function(j){DATA=j.records||[];if(!DATA.length){$("msg").textContent="目前還沒有任何資料。";return}setBatches();go()}).catch(function(e){$("msg").textContent=e.message})};
+$("demo").onclick=function(){DATA=simulate(500,2026);setBatches();go();$("msg").textContent="⚠ 這是模擬資料（示範用），不是真實受試者。"};
+$("run").onclick=go;
+function dl(name,text,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type}));a.download=name;a.click()}
+$("raw").onclick=function(){dl("responses.json",JSON.stringify(DATA,null,1),"application/json")};
+$("csv").onclick=function(){var cols=["sid","batch","model","cond","type","brand","status","durSec"].concat(ALLITEMS,["ATT","BA1","BA2","PT1","PT2","gender","age","aiuse","buyexp","picks","action","openText"]);
+ function q(v){v=v==null?"":String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+ var lines=[cols.join(",")];DATA.forEach(function(r){var a=r.answers||{},d=r.demo||{};lines.push(cols.map(function(c){return q(["gender","age","aiuse","buyexp"].indexOf(c)>-1?d[c]:c=="picks"?(r.picks||[]).join("|"):c=="action"?(r.action&&r.action.a)||"":a[c]!==undefined?a[c]:r[c])}).join(","))});
+ dl("responses.csv","﻿"+lines.join("\n"),"text/csv")};
+</script></body></html>

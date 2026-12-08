@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>購物小幫手｜研究原型</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e8eaed;--acc:#FFA742;--soft:#f4f5f7;--accsoft:#fff4e5}
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.7 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 48px}
+.bar{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.dot{width:34px;height:34px;border-radius:50%;background:var(--acc);color:var(--ink);display:grid;place-items:center;font-weight:700;font-size:14px}
+.bar b{font-size:15px}.bar span{color:var(--mute);font-size:13px;margin-left:auto}
+.prog{height:3px;background:var(--line);border-radius:2px;margin-bottom:20px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px}
+h1{font-size:22px;line-height:1.4;margin:0 0 10px}h2{font-size:19px;line-height:1.5;margin:0 0 14px}
+p{margin:0 0 12px}.mute{color:var(--mute);font-size:14px}
+.btn{display:block;width:100%;font:500 16px/1 "Noto Sans TC",sans-serif;border:0;border-radius:12px;padding:15px;margin-top:10px;cursor:pointer;background:var(--acc);color:var(--ink)}
+.btn:hover{filter:brightness(.97)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#msgs{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.b{max-width:88%;padding:10px 14px;border-radius:16px;font-size:15px;white-space:pre-wrap}
+.b.ai{background:var(--soft);align-self:flex-start;border-bottom-left-radius:4px}
+.b.me{background:var(--acc);color:var(--ink);align-self:flex-end;border-bottom-right-radius:4px}
+textarea{width:100%;font:inherit;color:inherit;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical}
+.ib{display:flex;align-items:flex-end;gap:8px;border:1.5px solid var(--line);border-radius:16px;padding:8px 8px 8px 14px;background:#fff}
+.ib:focus-within{border-color:var(--acc)}
+.ib textarea{flex:1;border:0;outline:0;resize:none;padding:6px 0;max-height:120px;background:transparent;border-radius:0}
+.send{flex:none;width:40px;height:40px;border:0;border-radius:12px;background:var(--acc);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.send:disabled{opacity:.35;cursor:not-allowed}
+.prod{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;background:#fff}
+.prod p{font-size:15px;margin:6px 0}
+.brand{font-weight:700;font-size:20px;letter-spacing:.02em}
+.pick{display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:8px;cursor:pointer}
+.pick input{width:20px;height:20px;accent-color:var(--acc)}
+.prod a{display:inline-block;margin-top:4px;color:#c76b00;font-weight:500}
+.small{font-size:12px;color:var(--mute);margin-top:18px}
+code{background:var(--accsoft);padding:2px 8px;border-radius:6px}
+.q{padding:14px 0;border-top:1px solid var(--line)}.q:first-of-type{border-top:0}
+.q p{margin:0 0 8px;font-size:15px}
+.lk{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.lk label{display:grid;place-items:center;height:42px;border:1.5px solid var(--line);border-radius:10px;font-size:15px;cursor:pointer;user-select:none}
+.lk input{position:absolute;opacity:0;pointer-events:none}
+.lk label:has(input:checked){background:var(--acc);border-color:var(--acc);font-weight:700}
+.lk label:has(input:focus-visible){outline:3px solid var(--acc);outline-offset:2px}
+.ends{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:4px}
+.opt{display:flex;flex-wrap:wrap;gap:8px}
+.opt label{border:1.5px solid var(--line);border-radius:10px;padding:8px 14px;font-size:15px;cursor:pointer}
+.opt input{position:absolute;opacity:0;pointer-events:none}
+.opt label:has(input:checked){background:var(--acc);border-color:var(--acc);font-weight:700}
+.opt label:has(input:focus-visible){outline:3px solid var(--acc);outline-offset:2px}
+.err{color:#b42318;font-size:14px;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<div class="bar"><div class="dot">AI</div><b>AI 購物助理</b><span>研究原型</span></div>
+<div class="prog"><i id="pg"></i></div>
+<div id="app"></div>
+</main>
+<script>
+var BATCH="main"; // 前測請改成 "pilot"；網址加 ?batch=pilot 也可臨時覆蓋；?test=1 會標記為測試資料（分析時排除）
+var QS=new URLSearchParams(location.search);
+if(QS.get("batch"))BATCH=QS.get("batch").replace(/[^\w-]/g,"").slice(0,20);
+if(QS.get("test"))BATCH="test";
+var SID=(window.crypto&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2)).replace(/[^\w-]/g,"");
+var T0=Date.now();
+var MODEL_NAME=QS.get("model")==="groq"?"groq":"gemini"; // 預設 Gemini；網址加 ?model=groq 改用 Groq（僅研究團隊測試用，正式施測請固定一種）
+var AI_FN=MODEL_NAME==="groq"?"chat-groq":"chat";
+var NAME={L:"筆記型電腦",P:"香水"};
+var ans={},demo={};
+var st={cond:null,type:null,brand:null,msgs:[],turn:0,recs:[],picked:{},log:[]};
+var app=document.getElementById("app"),pg=document.getElementById("pg");
+function prog(x){pg.style.width=x+"%"}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function log(e,d){st.log.push({e:e,d:d===undefined?null:d,t:Date.now()})}
+function M(){return document.getElementById("msgs")}
+function T(h){document.getElementById("tools").innerHTML=h}
+function down(){window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"})}
+function add(role,text){var d=document.createElement("div");d.className="b "+(role=="model"?"ai":"me");d.textContent=text;M().appendChild(d);st.msgs.push({role:role,text:text});down()}
+function typing(on){var t=document.getElementById("typ");
+ if(on&&!t){var d=document.createElement("div");d.id="typ";d.className="b ai";d.textContent="AI 正在輸入…";M().appendChild(d);down()}
+ else if(!on&&t)t.remove()}
+function api(mode,extra){
+ return fetch("/.netlify/functions/"+AI_FN,{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify(Object.assign({mode:mode,cond:st.cond,messages:st.msgs},extra||{}))})
+ .then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
+function run(mode,extra,ok){
+ T("");typing(true);
+ api(mode,extra).then(function(r){typing(false);ok(r)}).catch(function(e){
+  typing(false);log("error",String(e));
+  T('<p class="mute">連線出了點問題，請再試一次。</p><button class="btn" id="rt">重試</button>');
+  document.getElementById("rt").onclick=function(){run(mode,extra,ok)}})}
+function input(ph,cb,skip){
+ T('<div class="ib"><textarea id="ti" rows="1" maxlength="300" placeholder="'+ph+'"></textarea><button class="send" id="sd" disabled aria-label="送出"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>'+(skip?'<button class="btn ghost" id="sk">'+skip.label+'</button>':""));
+ var ti=document.getElementById("ti"),sd=document.getElementById("sd");
+ function fit(){ti.style.height="auto";ti.style.height=Math.min(ti.scrollHeight,120)+"px"}
+ ti.oninput=function(){sd.disabled=!ti.value.trim();fit()};
+ ti.onkeydown=function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(!sd.disabled)sd.click()}};
+ sd.onclick=function(){var v=ti.value.trim();if(!v)return;T("");cb(v)};
+ if(skip)document.getElementById("sk").onclick=function(){T("");skip.fn()};
+}
+
+function intro(){
+ prog(0);
+ app.innerHTML='<div class="card"><h1>歡迎使用 AI 購物助理</h1><p>這是一項畢業專題研究。你將與 AI 購物助理對話，它會了解你的需求並推薦適合的品牌，之後請你填寫簡短問卷。</p><p class="mute">全程約 10 分鐘。不會蒐集姓名或聯絡資料，你可以隨時關閉頁面退出。你輸入的文字與問卷答案會被匿名儲存，僅供學術研究分析；輸入的文字也會傳送給 AI 服務供生成回覆之用。請勿輸入個人隱私資訊。購買行為為模擬，不會真的購買。</p><button class="btn" id="go">我了解並同意，開始</button></div>';
+ document.getElementById("go").onclick=function(){
+  var b=this;b.disabled=true;b.textContent="準備中…";
+  assign(function(c){
+   st.cond=c;st.type=c[0];st.brand=c[2];T0=Date.now();log("consent");chat();
+  });
+ };
+}
+function randCond(){return (Math.random()<.5?"L":"P")+"-"+(Math.random()<.5?"H":"N")}
+function assign(cb){
+ var forced=QS.get("cond");
+ if(forced&&/^[LP]-[HN]$/.test(forced)){cb(forced);return}
+ var done=false,tm=setTimeout(function(){if(!done){done=true;log("assign","timeout");cb(randCond())}},6000);
+ fetch("/.netlify/functions/assign?sid="+SID+"&batch="+BATCH).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(r){
+  if(done)return;done=true;clearTimeout(tm);cb(/^[LP]-[HN]$/.test(r.cond)?r.cond:randCond())
+ }).catch(function(){if(done)return;done=true;clearTimeout(tm);log("assign","fallback");cb(randCond())});
+}
+function chat(){
+ prog(15);
+ app.innerHTML='<div class="card"><div id="msgs"></div><div id="tools"></div></div>';
+ add("model","你好！我是 AI 購物助理。接下來我會問你 3 個問題，了解需求後，為你推薦適合的"+NAME[st.type]+"品牌。");
+ explore();
+}
+function explore(){
+ st.turn++;prog(15+st.turn*12);
+ run("explore",{turn:st.turn},function(r){
+  add("model",r.reply);
+  input("輸入你的想法…",function(v){add("user",v);log("u"+st.turn,v);st.turn<3?explore():propose("propose")});
+ });
+}
+function propose(mode){
+ prog(mode=="propose"?60:78);
+ run(mode,{},function(r){
+  st.recs=r.recs;log(mode,r.recs.map(function(x){return x.brand}));
+  add("model",r.intro);showRecs();
+  if(mode=="propose")input("例如：預算再低一點、想要更輕…",function(v){add("user",v);log("refine",v);propose("refine")},{label:"不用調整，進入下一步",fn:final});
+  else final();
+ });
+}
+function showRecs(){
+ var old=document.getElementById("recs");if(old)old.remove();
+ var keep={};st.recs.forEach(function(r){if(st.picked[r.brand])keep[r.brand]=true});st.picked=keep;
+ var h="";
+ st.recs.forEach(function(r){
+  h+='<div class="prod"><label class="pick"><input type="checkbox" data-b="'+esc(r.brand)+'"'+(keep[r.brand]?" checked":"")+'> 我有興趣</label><div class="brand">'+esc(r.brand)+'</div><div class="mute">'+esc(r.direction)+'</div><p>'+esc(r.reason)+'</p>'+(r.link?'<a href="'+esc(r.link)+'" target="_blank" rel="noopener" data-l="'+esc(r.brand)+'">前往官網了解</a>':'')+'</div>';
+ });
+ var d=document.createElement("div");d.id="recs";d.innerHTML=h;M().appendChild(d);
+ d.onchange=function(e){if(e.target.dataset.b){st.picked[e.target.dataset.b]=e.target.checked;log("pick",[e.target.dataset.b,e.target.checked])}};
+ d.onclick=function(e){if(e.target.dataset.l)log("link",e.target.dataset.l)};
+ down();
+}
+function final(){
+ prog(88);
+ add("model","以上是我的推薦。請勾選你有興趣的品牌，再選擇你會怎麼做。");
+ T('<button class="btn" data-a="cart">加入購物清單</button><button class="btn" data-a="buy">我想購買</button><button class="btn ghost" data-a="no">都不需要</button><p class="mute" id="wn"></p>');
+ document.querySelectorAll("[data-a]").forEach(function(b){b.onclick=function(){
+  var a=b.dataset.a,p=Object.keys(st.picked).filter(function(k){return st.picked[k]});
+  if(a!="no"&&!p.length){document.getElementById("wn").textContent="請先勾選至少一個你有興趣的品牌。";return}
+  log("action",{a:a,picks:p});openq();
+ }});
+}
+function openq(){
+ prog(95);
+ T('<p>最後想請教你（選填）：看完這些推薦後，你有什麼想法或感受？</p><textarea id="oq" rows="3" maxlength="500"></textarea><button class="btn" id="dn">完成，前往問卷</button>');
+ document.getElementById("dn").onclick=function(){st.open=document.getElementById("oq").value;log("open",st.open);save("partial");survey(0)};
+}
+
+/* ===== 問卷（題目為草稿，請組員確認後再改這裡的文字；id 不要改，分析頁依 id 計分） ===== */
+var L7=["非常不同意","非常同意"];
+var PAGES=[
+ {title:"第 1 部分：對 AI 推薦的感受",note:"請回想剛才 AI 為你推薦的結果，選出最符合你想法的數字。",items:[
+  ["PE1","AI 推薦的商品是為我量身打造的。"],
+  ["PE2","AI 推薦的商品是根據我的個人情況調整的。"],
+  ["PE3","AI 推薦的商品是依照我的需求客製化的。"],
+  ["PE4","AI 推薦的商品符合我的偏好。"]]},
+ {title:"第 2 部分：對推薦結果的想法",note:"同樣請針對剛才 AI 產生的推薦結果作答。",items:[
+  ["PO1","我覺得這個 AI 產生的推薦結果，某種程度上屬於我的。"],
+  ["PO2","我對這個 AI 產生的推薦結果，有種「這是我的」的感覺。"],
+  ["PO3","我將這個 AI 產生的推薦結果視為自己的選擇成果。"],
+  ["PO4","即使推薦結果是由 AI 產生，我仍覺得這項選擇彷彿是自己做出的。"],
+  ["PO5","我覺得 AI 在替我挑選商品時，就像我自己的延伸。"],
+  ["ATT","為確認你有認真閱讀，這一題請選「5」。"]]},
+ {title:"第 3 部分：採納意願",note:"請想像你真的需要購買這類商品。",items:[
+  ["AD1","我願意採納這個 AI 給我的推薦。"],
+  ["AD2","我會參考這個 AI 的推薦來做購買決定。"],
+  ["AD3","我會考慮購買這個 AI 推薦的商品。"],
+  ["AD4","未來需要購買這類商品時，我會再使用這個 AI 助理。"]]},
+ {title:"第 4 部分：關於推薦的品牌與商品",note:"",items:[
+  ["BA1","AI 推薦的品牌，大多是我聽過、熟悉的品牌。"],
+  ["BA2","AI 推薦的品牌，在市場上知名度很高。"],
+  ["PT1","購買{N}之前，我需要親自試用或體驗，才能判斷好壞。"],
+  ["PT2","{N}的優劣，可以靠規格、數據或文字資訊就比較出來。"]]},
+ {title:"最後：基本資料",note:"僅用於整體統計，不會辨識個人。",demo:[
+  ["gender","性別",["男","女","其他／不願透露"]],
+  ["age","年齡",["18 歲以下","19–22 歲","23–29 歲","30 歲以上"]],
+  ["aiuse","你使用 AI 聊天工具（如 ChatGPT）的頻率",["幾乎沒用過","每月數次","每週數次","幾乎每天"]],
+  ["buyexp","你過去一年購買{N}的經驗",["沒有買過","買過 1 次","買過 2 次以上"]]]}
+];
+function fillN(t){return t.replace(/\{N\}/g,NAME[st.type])}
+function survey(i){
+ prog(95+i);window.scrollTo(0,0);
+ var P=PAGES[i],h='<div class="card"><h2>'+P.title+'</h2>'+(P.note?'<p class="mute">'+P.note+'</p>':'');
+ if(P.items)P.items.forEach(function(it){
+  h+='<div class="q" data-q="'+it[0]+'"><p>'+esc(fillN(it[1]))+'</p><div class="lk">';
+  for(var v=1;v<=7;v++)h+='<label><input type="radio" name="'+it[0]+'" value="'+v+'"'+(ans[it[0]]==v?" checked":"")+'>'+v+'</label>';
+  h+='</div><div class="ends"><span>1 '+L7[0]+'</span><span>7 '+L7[1]+'</span></div></div>';
+ });
+ if(P.demo)P.demo.forEach(function(it){
+  h+='<div class="q" data-q="'+it[0]+'"><p>'+esc(fillN(it[1]))+'</p><div class="opt">';
+  it[2].forEach(function(o,k){h+='<label><input type="radio" name="'+it[0]+'" value="'+(k+1)+'"'+(demo[it[0]]==k+1?" checked":"")+'>'+o+'</label>'});
+  h+='</div></div>';
+ });
+ h+='<div class="err" id="er"></div><button class="btn" id="nx">'+(i<PAGES.length-1?"下一頁":"送出問卷")+'</button></div>';
+ app.innerHTML=h;
+ document.getElementById("nx").onclick=function(){
+  var miss=null,tgt=P.items||P.demo;
+  tgt.forEach(function(it){
+   var c=document.querySelector('input[name="'+it[0]+'"]:checked'),q=document.querySelector('[data-q="'+it[0]+'"]');
+   if(c){(P.items?ans:demo)[it[0]]=+c.value;q.style.background=""}else{q.style.background="#fff4e5";if(!miss)miss=q}
+  });
+  if(miss){document.getElementById("er").textContent="還有題目沒有作答（已標色）。";miss.scrollIntoView({behavior:"smooth",block:"center"});return}
+  if(i<PAGES.length-1){save("partial");survey(i+1)}else finish();
+ };
+}
+function payload(status){
+ return {sid:SID,batch:BATCH,model:MODEL_NAME,cond:st.cond,status:status,startedAt:T0,durSec:Math.round((Date.now()-T0)/1000),
+  answers:ans,demo:demo,picks:Object.keys(st.picked).filter(function(k){return st.picked[k]}),
+  action:(st.log.filter(function(x){return x.e=="action"}).pop()||{}).d||null,openText:st.open||"",msgs:st.msgs,log:st.log};
+}
+function save(status,cb,n){
+ n=n||0;
+ fetch("/.netlify/functions/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload(status))})
+ .then(function(r){if(!r.ok)throw new Error(r.status);cb&&cb(true)})
+ .catch(function(){
+  if(n<2){setTimeout(function(){save(status,cb,n+1)},1200*(n+1));return}
+  try{localStorage.setItem("backup_"+SID,JSON.stringify(payload(status)))}catch(e){}
+  cb&&cb(false);
+ });
+}
+function finish(){
+ var b=document.getElementById("nx");b.disabled=true;b.textContent="送出中…";
+ save("complete",function(ok){ok?end():(b.disabled=false,b.textContent="送出問卷",document.getElementById("er").textContent="網路不穩，送出失敗。請保持此頁面開啟，稍後再按一次「送出問卷」。")});
+}
+function end(){
+ prog(100);
+ app.innerHTML='<div class="card"><h1>問卷完成，謝謝你！</h1><p>你的回答已送出，可以關閉頁面了。</p><p class="small">研究說明：這是研究用的 AI 原型。為了研究需要，不同受試者看到的推薦品牌組合可能不同；購買行為為模擬情境，推薦內容僅供研究使用，不代表對任何品牌的背書。如有疑問歡迎聯絡研究團隊。</p></div>';
+}
+intro();
+</script>
+</body>
+</html>
